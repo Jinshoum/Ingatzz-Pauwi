@@ -1,0 +1,507 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
+  <title>Safe Trip Home</title>
+  <style>
+      * { box-sizing: border-box; margin: 0; padding: 0; }
+      html, body {
+          width: 100%;
+          height: 100%;
+          overflow: hidden;
+          background: radial-gradient(circle at 72% 22%, #14325c 0%, #07152b 55%, #030914 100%);
+          color: #edf4ff;
+          font-family: Georgia, 'Times New Roman', serif;
+          -webkit-tap-highlight-color: transparent;
+          user-select: none;
+          touch-action: none;
+      }
+
+      canvas {
+          position: fixed;
+          inset: 0;
+          width: 100%;
+          height: 100%;
+          display: block;
+      }
+
+      .hint {
+          position: fixed;
+          top: 22px;
+          left: 50%;
+          transform: translateX(-50%);
+          z-index: 2;
+          font-family: 'Segoe UI', system-ui, -apple-system, sans-serif;
+          font-size: 0.72rem;
+          letter-spacing: 0.14em;
+          text-transform: uppercase;
+          color: rgba(188, 218, 250, 0.65);
+          pointer-events: none;
+          white-space: nowrap;
+          text-shadow: 0 2px 10px rgba(0, 0, 0, 0.7);
+      }
+
+      .letter {
+          position: fixed;
+          inset: 0;
+          z-index: 2;
+          display: flex;
+          flex-direction: column;
+          justify-content: center;
+          align-items: center;
+          padding: 28px 24px 128px;
+          text-align: center;
+          pointer-events: none;
+      }
+
+      .note {
+          max-width: 410px;
+          transition: opacity 0.4s ease, transform 0.4s ease;
+      }
+
+      .note.fade {
+          opacity: 0;
+          transform: translateY(8px);
+      }
+
+      .line {
+          font-size: clamp(1.12rem, 3.7vw, 1.42rem);
+          line-height: 1.78;
+          font-weight: 400;
+          letter-spacing: 0.012em;
+          color: #f2f7ff;
+          text-shadow: 0 2px 26px rgba(0, 0, 0, 0.85);
+      }
+
+      .sign {
+          margin-top: 18px;
+          font-family: 'Segoe UI', system-ui, -apple-system, sans-serif;
+          font-size: 0.82rem;
+          letter-spacing: 0.1em;
+          color: rgba(186, 214, 248, 0.82);
+      }
+
+      .dots {
+          margin-top: 16px;
+          display: flex;
+          gap: 8px;
+          justify-content: center;
+          pointer-events: auto;
+      }
+
+      .dot {
+          width: 8px;
+          height: 8px;
+          border-radius: 50%;
+          background: rgba(186, 216, 248, 0.3);
+          border: none;
+          padding: 0;
+          cursor: pointer;
+          transition: all 0.25s ease;
+      }
+
+      .dot.active {
+          background: #e6f2ff;
+          transform: scale(1.25);
+          box-shadow: 0 0 8px rgba(190, 224, 255, 0.85);
+      }
+
+      .audio-wrap {
+          position: fixed;
+          bottom: 28px;
+          left: 50%;
+          transform: translateX(-50%);
+          z-index: 4;
+          display: flex;
+          align-items: center;
+          gap: 8px;
+          flex-wrap: nowrap;
+      }
+
+      button.ctrl, a.ctrl {
+          cursor: pointer;
+          text-decoration: none;
+          font-family: 'Segoe UI', system-ui, -apple-system, sans-serif;
+          font-size: 0.81rem;
+          letter-spacing: 0.03em;
+          color: #e2efff;
+          background: rgba(9, 24, 46, 0.68);
+          border: 1px solid rgba(175, 212, 255, 0.32);
+          backdrop-filter: blur(12px);
+          -webkit-backdrop-filter: blur(12px);
+          padding: 9px 15px;
+          border-radius: 999px;
+          transition: all 0.25s ease;
+          white-space: nowrap;
+      }
+
+      button.ctrl.active {
+          background: rgba(45, 102, 174, 0.86);
+          border-color: rgba(175, 216, 255, 0.72);
+          color: #fff;
+      }
+
+      #errBox {
+          position: fixed;
+          left: 12px;
+          bottom: 76px;
+          z-index: 10;
+          font-family: monospace;
+          font-size: 12px;
+          color: #ffb4b4;
+          background: rgba(40, 0, 0, 0.75);
+          padding: 6px 10px;
+          border-radius: 8px;
+          display: none;
+      }
+
+      #ytWrap {
+          position: fixed;
+          width: 1px;
+          height: 1px;
+          opacity: 0.01;
+          pointer-events: none;
+          overflow: hidden;
+      }
+  </style>
+</head>
+<body>
+<canvas id="sea"></canvas>
+<div class="hint">tap the boat · sky · or water</div>
+
+<main class="letter">
+  <div class="note" id="noteBox">
+    <p class="line" id="noteText"></p>
+    <div class="sign" id="noteSign"></div>
+    <div class="dots" id="dots"></div>
+  </div>
+</main>
+
+<div class="audio-wrap">
+  <button class="ctrl" id="musicBtn" type="button">Soft Spot (Acoustic)</button>
+  <button class="ctrl" id="waveBtn" type="button">Ocean</button>
+  <a class="ctrl" href="https://youtu.be/1GFpjG_5ZV4" target="_blank" rel="noopener noreferrer">YouTube</a>
+</div>
+
+<div id="errBox"></div>
+<div id="ytWrap"></div>
+
+<script>
+  const errBox = document.getElementById('errBox');
+  window.addEventListener('error', (e) => {
+    errBox.style.display = 'block';
+    errBox.textContent = e.message || 'Script error';
+  });
+
+  const NOTES = [
+    { text: "I made this so you'd have a quiet little view for the boat ride. Take care—ingatzz sa biyahe!", sign: "— thinking of you on the crossing" },
+    { text: "Keep a jacket nearby in case the sea breeze gets chilly out there.", sign: "— stay warm" },
+    { text: "If you can't sleep yet, tap the sky for a shooting star and just breathe.", sign: "— calm seas tonight" },
+    { text: "Message me once you're safely home so I know you made it back okay.", sign: "— rest well later" }
+  ];
+
+  let noteIdx = 0;
+  const noteBox = document.getElementById('noteBox');
+  const noteText = document.getElementById('noteText');
+  const noteSign = document.getElementById('noteSign');
+  const dotsEl = document.getElementById('dots');
+
+  NOTES.forEach((_, i) => {
+    const d = document.createElement('button');
+    d.type = 'button';
+    d.className = 'dot' + (i === 0 ? ' active' : '');
+    d.addEventListener('click', (e) => { e.stopPropagation(); showNote(i); });
+    dotsEl.appendChild(d);
+  });
+
+  function showNote(index) {
+    noteIdx = (index + NOTES.length) % NOTES.length;
+    noteBox.classList.add('fade');
+    setTimeout(() => {
+      noteText.textContent = NOTES[noteIdx].text;
+      noteSign.textContent = NOTES[noteIdx].sign;
+      document.querySelectorAll('.dot').forEach((d, i) => d.classList.toggle('active', i === noteIdx));
+      noteBox.classList.remove('fade');
+    }, 220);
+  }
+  noteText.textContent = NOTES[0].text;
+  noteSign.textContent = NOTES[0].sign;
+
+  // YouTube & Ocean Audio
+  const YT_VIDEO_ID = '1GFpjG_5ZV4';
+  let ytPlaying = false, wavePlaying = false, audioCtx = null, waveNodes = null;
+  const musicBtn = document.getElementById('musicBtn');
+  const waveBtn = document.getElementById('waveBtn');
+  const ytWrap = document.getElementById('ytWrap');
+
+  function stopYt() {
+    ytPlaying = false;
+    ytWrap.innerHTML = '';
+    musicBtn.classList.remove('active');
+    musicBtn.textContent = 'Soft Spot (Acoustic)';
+  }
+
+  function stopWave() {
+    if (waveNodes) {
+      try { waveNodes.noise.stop(); waveNodes.lfo.stop(); } catch {}
+      waveNodes = null;
+    }
+    wavePlaying = false;
+    waveBtn.classList.remove('active');
+    waveBtn.textContent = 'Ocean';
+  }
+
+  function startWave() {
+    const AC = window.AudioContext || window.webkitAudioContext;
+    if (!AC) return;
+    audioCtx = audioCtx || new AC();
+    if (audioCtx.state === 'suspended') audioCtx.resume();
+    const size = audioCtx.sampleRate * 3;
+    const buf = audioCtx.createBuffer(1, size, audioCtx.sampleRate);
+    const data = buf.getChannelData(0);
+    let last = 0;
+    for (let i = 0; i < size; i++) {
+      const w = Math.random() * 2 - 1;
+      data[i] = (last + 0.02 * w) / 1.02;
+      last = data[i];
+      data[i] *= 2.2;
+    }
+    const noise = audioCtx.createBufferSource();
+    noise.buffer = buf;
+    noise.loop = true;
+    const filter = audioCtx.createBiquadFilter();
+    filter.type = 'lowpass';
+    filter.frequency.value = 320;
+    const lfo = audioCtx.createOscillator();
+    lfo.frequency.value = 0.1;
+    const lfoGain = audioCtx.createGain();
+    lfoGain.gain.value = 160;
+    lfo.connect(lfoGain);
+    lfoGain.connect(filter.frequency);
+    const master = audioCtx.createGain();
+    master.gain.value = 0.13;
+    noise.connect(filter);
+    filter.connect(master);
+    master.connect(audioCtx.destination);
+    noise.start();
+    lfo.start();
+    waveNodes = { noise, lfo, master };
+    wavePlaying = true;
+    waveBtn.classList.add('active');
+    waveBtn.textContent = 'Ocean · On';
+  }
+
+  musicBtn.addEventListener('click', (e) => {
+    e.stopPropagation();
+    if (!ytPlaying) {
+      stopWave();
+      ytPlaying = true;
+      ytWrap.innerHTML = `<iframe width="200" height="200" src="https://www.youtube.com/embed/${YT_VIDEO_ID}?autoplay=1&loop=1&playlist=${YT_VIDEO_ID}&enablejsapi=1" allow="autoplay; encrypted-media" referrerpolicy="strict-origin-when-cross-origin"></iframe>`;
+      musicBtn.classList.add('active');
+      musicBtn.textContent = 'Pause Soft Spot';
+    } else {
+      stopYt();
+    }
+  });
+
+  waveBtn.addEventListener('click', (e) => {
+    e.stopPropagation();
+    if (wavePlaying) {
+      stopWave();
+    } else {
+      stopYt();
+      startWave();
+    }
+  });
+
+  // Canvas
+  const canvas = document.getElementById('sea');
+  const ctx = canvas.getContext('2d');
+  let W = 0, H = 0, dpr = 1;
+  let stars = [], shoreLights = [], shootingStars = [], ripples = [], wake = [], sparks = [];
+  let pan = 0, targetPan = 0, pointerDown = false, startX = 0, moved = false;
+  let boatX = 0, boatY = 0, lanternFlash = 0;
+
+  function resize() {
+    dpr = Math.min(window.devicePixelRatio || 1, 2);
+    W = Math.max(window.innerWidth || 360, 320);
+    H = Math.max(window.innerHeight || 640, 320);
+    canvas.width = Math.round(W * dpr);
+    canvas.height = Math.round(H * dpr);
+    ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+
+    stars = Array.from({ length: 110 }, () => ({
+      x: Math.random() * W * 1.4 - W * 0.2,
+      y: Math.random() * H * 0.56,
+      r: Math.random() * 1.35 + 0.3,
+      p: Math.random() * Math.PI * 2,
+      s: Math.random() * 0.6 + 0.6
+    }));
+    shoreLights = Array.from({ length: 16 }, () => ({
+      x: Math.random() * W * 1.3 - W * 0.15,
+      r: Math.random() * 1.4 + 0.8,
+      p: Math.random() * Math.PI * 2
+    }));
+  }
+  window.addEventListener('resize', resize);
+  resize();
+
+  function spawnShootingStar(x, y) {
+    shootingStars.push({ x, y, vx: -4.2 - Math.random() * 2.2, vy: 1.4 + Math.random() * 1.1, life: 1 });
+  }
+  function spawnLanternSparks(x, y) {
+    for (let i = 0; i < 12; i++) {
+      sparks.push({ x: x + (Math.random() - 0.5) * 24, y: y - 10, vx: (Math.random() - 0.5) * 1.3, vy: -0.9 - Math.random() * 1.2, r: Math.random() * 2.2 + 1.2, life: 1 });
+    }
+  }
+
+  canvas.addEventListener('pointerdown', (e) => { pointerDown = true; moved = false; startX = e.clientX; });
+  window.addEventListener('pointermove', (e) => {
+    if (!pointerDown) return;
+    const dx = e.clientX - startX;
+    if (Math.abs(dx) > 6) moved = true;
+    targetPan = Math.max(-90, Math.min(90, targetPan + dx * 0.25));
+    startX = e.clientX;
+  });
+  window.addEventListener('pointerup', (e) => {
+    if (!pointerDown) return;
+    pointerDown = false;
+    if (moved) return;
+    const horizon = H * 0.6;
+    if (Math.hypot(e.clientX - boatX, e.clientY - boatY) < 68) {
+      lanternFlash = 1;
+      spawnLanternSparks(boatX, boatY);
+      showNote(noteIdx + 1);
+    } else if (e.clientY < horizon) {
+      spawnShootingStar(e.clientX, e.clientY);
+    } else {
+      ripples.push({ x: e.clientX, y: e.clientY, r: 4, a: 0.55 });
+    }
+  });
+
+  let t = 0;
+  function draw() {
+    try {
+      t += 0.015;
+      pan += (targetPan - pan) * 0.08;
+      lanternFlash *= 0.94;
+      const horizon = H * 0.6;
+
+      if (Math.random() < 0.0025) spawnShootingStar(W * (0.45 + Math.random() * 0.5), H * (0.08 + Math.random() * 0.25));
+
+      const sky = ctx.createLinearGradient(0, 0, 0, horizon);
+      sky.addColorStop(0, '#02060f');
+      sky.addColorStop(0.55, '#081830');
+      sky.addColorStop(1, '#133057');
+      ctx.fillStyle = sky;
+      ctx.fillRect(0, 0, W, horizon);
+
+      for (const s of stars) {
+        const a = 0.22 + 0.6 * (0.5 + 0.5 * Math.sin(t * s.s * 1.9 + s.p));
+        ctx.fillStyle = `rgba(220, 238, 255, ${a})`;
+        ctx.beginPath();
+        ctx.arc(s.x + pan * 0.25, s.y, s.r, 0, Math.PI * 2);
+        ctx.fill();
+      }
+
+      for (let i = shootingStars.length - 1; i >= 0; i--) {
+        const st = shootingStars[i];
+        st.x += st.vx; st.y += st.vy; st.life -= 0.022;
+        if (st.life <= 0) { shootingStars.splice(i, 1); continue; }
+        const g = ctx.createLinearGradient(st.x, st.y, st.x - st.vx * 11, st.y - st.vy * 11);
+        g.addColorStop(0, `rgba(230, 244, 255, ${st.life})`);
+        g.addColorStop(1, 'rgba(230, 244, 255, 0)');
+        ctx.strokeStyle = g; ctx.lineWidth = 1.6;
+        ctx.beginPath(); ctx.moveTo(st.x, st.y); ctx.lineTo(st.x - st.vx * 11, st.y - st.vy * 11); ctx.stroke();
+      }
+
+      const mx = W * 0.72 + pan * 0.4, my = H * 0.22, mr = Math.min(W, H) * 0.042;
+      const glow = ctx.createRadialGradient(mx, my, mr * 0.2, mx, my, mr * 5.6);
+      glow.addColorStop(0, 'rgba(212, 236, 255, 0.3)');
+      glow.addColorStop(1, 'rgba(212, 236, 255, 0)');
+      ctx.fillStyle = glow; ctx.beginPath(); ctx.arc(mx, my, mr * 5.6, 0, Math.PI * 2); ctx.fill();
+      ctx.fillStyle = '#eff6ff'; ctx.beginPath(); ctx.arc(mx, my, mr, 0, Math.PI * 2); ctx.fill();
+
+      ctx.fillStyle = '#061224';
+      ctx.beginPath(); ctx.moveTo(0, horizon);
+      for (let x = 0; x <= W + 40; x += 40) {
+        const px = x - pan * 0.55;
+        ctx.lineTo(x, horizon - (Math.sin(px * 0.007) * 14 + Math.cos(px * 0.018) * 8 + 10));
+      }
+      ctx.lineTo(W, horizon); ctx.closePath(); ctx.fill();
+
+      for (const l of shoreLights) {
+        const a = 0.2 + 0.35 * (0.5 + 0.5 * Math.sin(t * 1.4 + l.p));
+        ctx.fillStyle = `rgba(255, 224, 155, ${a})`;
+        ctx.beginPath(); ctx.arc(l.x + pan * 0.55, horizon - 4 - (l.p % 3), l.r * 0.85, 0, Math.PI * 2); ctx.fill();
+      }
+
+      const sea = ctx.createLinearGradient(0, horizon, 0, H);
+      sea.addColorStop(0, '#0f2a4c'); sea.addColorStop(0.5, '#07172e'); sea.addColorStop(1, '#020812');
+      ctx.fillStyle = sea; ctx.fillRect(0, horizon, W, H - horizon);
+
+      for (let y = horizon + 5; y < H; y += 6) {
+        const depth = (y - horizon) / (H - horizon);
+        const shift = Math.sin(t * 2.1 + y * 0.16) * (6 + depth * 16);
+        const w = mr * (0.75 + depth * 2.4) * (0.48 + 0.52 * Math.cos(t * 1.4 + y * 0.22));
+        ctx.fillStyle = `rgba(190, 224, 255, ${0.2 * (1 - depth * 0.58)})`;
+        ctx.fillRect(mx - w / 2 + shift * 0.28, y, w, 1.9);
+      }
+
+      for (let i = ripples.length - 1; i >= 0; i--) {
+        const rp = ripples[i]; rp.r += 1.45; rp.a *= 0.962;
+        if (rp.a < 0.02) { ripples.splice(i, 1); continue; }
+        ctx.strokeStyle = `rgba(198, 228, 255, ${rp.a})`; ctx.lineWidth = 1.2;
+        ctx.beginPath(); ctx.ellipse(rp.x, rp.y, rp.r * 2.1, rp.r * 0.5, 0, 0, Math.PI * 2); ctx.stroke();
+      }
+
+      boatX = W * 0.34 + Math.sin(t * 0.22) * 20 + pan * 0.85;
+      boatY = horizon + 38 + Math.sin(t * 1.55) * 3.8;
+      const tilt = Math.sin(t * 1.25) * 0.036;
+
+      wake.push({ x: boatX - 22, y: boatY + 6, r: 2, a: 0.3 });
+      if (wake.length > 42) wake.shift();
+      for (const w of wake) {
+        w.x -= 0.6; w.r += 0.14; w.a *= 0.964;
+        ctx.strokeStyle = `rgba(186, 222, 255, ${w.a})`; ctx.lineWidth = 1.1;
+        ctx.beginPath(); ctx.ellipse(w.x, w.y, w.r * 1.7, w.r * 0.4, 0, 0, Math.PI * 2); ctx.stroke();
+      }
+
+      for (let i = sparks.length - 1; i >= 0; i--) {
+        const sp = sparks[i]; sp.x += sp.vx; sp.y += sp.vy; sp.life -= 0.018;
+        if (sp.life <= 0) { sparks.splice(i, 1); continue; }
+        ctx.fillStyle = `rgba(255, 224, 150, ${sp.life})`;
+        ctx.beginPath(); ctx.arc(sp.x, sp.y, sp.r, 0, Math.PI * 2); ctx.fill();
+      }
+
+      const pulse = 0.5 + 0.5 * Math.sin(t * 2.6);
+      ctx.strokeStyle = `rgba(255, 224, 160, ${0.14 + pulse * 0.16})`;
+      ctx.lineWidth = 1.2;
+      ctx.beginPath(); ctx.ellipse(boatX, boatY - 2, 42 + pulse * 8, 22 + pulse * 5, 0, 0, Math.PI * 2); ctx.stroke();
+
+      ctx.save();
+      ctx.translate(boatX, boatY); ctx.rotate(tilt);
+      ctx.fillStyle = '#040c18';
+      ctx.beginPath(); ctx.moveTo(-30, 0); ctx.lineTo(34, 0); ctx.lineTo(24, 11); ctx.lineTo(-22, 11); ctx.closePath(); ctx.fill();
+      ctx.fillRect(-12, -10, 24, 10);
+      ctx.fillStyle = lanternFlash > 0.1 ? '#fff1c2' : '#ffd98a';
+      ctx.fillRect(-7, -7, 5, 4); ctx.fillRect(2, -7, 5, 4);
+      ctx.strokeStyle = '#183254'; ctx.lineWidth = 1.6;
+      ctx.beginPath(); ctx.moveTo(4, -10); ctx.lineTo(4, -24); ctx.stroke();
+      const glowR = 12 + lanternFlash * 26;
+      const nav = ctx.createRadialGradient(4, -25, 0, 4, -25, glowR);
+      nav.addColorStop(0, `rgba(255, 228, 165, ${0.85 + lanternFlash * 0.15})`);
+      nav.addColorStop(1, 'rgba(255, 224, 160, 0)');
+      ctx.fillStyle = nav; ctx.beginPath(); ctx.arc(4, -25, glowR, 0, Math.PI * 2); ctx.fill();
+      ctx.restore();
+    } catch (err) {
+      errBox.style.display = 'block';
+      errBox.textContent = err.message;
+    }
+    requestAnimationFrame(draw);
+  }
+  draw();
+</script>
+</body>
+</html>
